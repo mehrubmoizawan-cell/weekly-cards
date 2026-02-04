@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Weekly Cards</title>
+  <style>
+    :root { --bg:#f7f7f7; --card:#fff; --ink:#111; --shadow:0 10px 30px rgba(0,0,0,.08); --r:18px; }
+    *{box-sizing:border-box}
+    body{font-family:Helvetica,Arial,sans-serif;margin:0;background:var(--bg);color:var(--ink);padding:28px}
+    .wrap{max-width:980px;margin:0 auto;display:grid;gap:18px}
+    header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    h1{margin:0;font-size:18px}
+    .sub{margin:4px 0 0;font-size:14px;opacity:.75}
+    .top{display:grid;grid-template-columns:1fr 340px;gap:14px}
+    @media(max-width:860px){.top{grid-template-columns:1fr}}
+    .stage{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:22px;min-height:220px;display:grid;place-items:center;text-align:center}
+    .category{font-weight:800;letter-spacing:.1em;font-size:13px;margin-bottom:12px;text-transform:uppercase}
+    .prompt{font-weight:800;font-size:clamp(24px,3.2vw,36px);line-height:1.1;margin:0}
+    .meta{margin-top:14px;font-size:13px;opacity:.7;display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+    .panel{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:18px;display:grid;gap:12px;align-content:start}
+    label{font-size:12px;opacity:.75}
+    input{width:100%;padding:10px 12px;border-radius:12px;border:1px solid rgba(0,0,0,.12);font-size:14px}
+    .btn{border:0;border-radius:16px;padding:14px 12px;font-weight:900;cursor:pointer;box-shadow:0 8px 18px rgba(0,0,0,.10);background:#111;color:#fff}
+    .row{display:grid;gap:8px}
+    .controls{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .secondary{border:1px solid rgba(0,0,0,.12);background:#fff;color:#111;border-radius:14px;padding:12px 10px;font-weight:900;cursor:pointer}
+    .tiny{font-size:12px;opacity:.7;line-height:1.35}
+    .grid{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:18px}
+    .grid-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;margin-bottom:12px}
+    .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    @media(max-width:900px){.tiles{grid-template-columns:repeat(2,1fr)}}
+    @media(max-width:560px){.tiles{grid-template-columns:1fr}}
+    .tile{border-radius:16px;border:1px solid rgba(0,0,0,.10);padding:14px;background:#fff;position:relative;overflow:hidden}
+    .pill{display:inline-block;font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;padding:6px 10px;border-radius:999px;color:#fff;margin-bottom:10px}
+    .tile p{font-size:18px;font-weight:900;line-height:1.15;margin:0}
+    .who{font-size:12px;opacity:.8;margin-top:10px;font-weight:700}
+    code{background:rgba(0,0,0,.06);padding:2px 6px;border-radius:8px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Weekly Cards</h1>
+      <div class="sub">Everyone opens the same link → click Draw → no repeats → synced for all.</div>
+    </div>
+    <div class="sub"><strong>Rule:</strong> Live it once this week → next meeting: “What changed was ___.”</div>
+  </header>
+
+  <section class="top">
+    <div class="stage">
+      <div>
+        <div class="category" id="stageCat">Loading…</div>
+        <p class="prompt" id="stagePrompt">Signing you in…</p>
+        <div class="meta">
+          <span id="roomLabel"></span>
+          <span id="remaining"></span>
+        </div>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="row">
+        <label>Name (optional)</label>
+        <input id="name" placeholder="e.g., Zehrish" />
+      </div>
+
+      <button class="btn" id="drawBtn" disabled>Draw a card</button>
+
+      <div class="controls">
+        <button class="secondary" id="resetBtn" disabled>Reset deck</button>
+        <button class="secondary" id="shuffleBtn" disabled>Reshuffle</button>
+      </div>
+
+      <div class="tiny" id="status"></div>
+      <div class="tiny">Tip: Use a room link like <code>?room=gia-weekly</code></div>
+    </aside>
+  </section>
+
+  <section class="grid">
+    <div class="grid-head">
+      <div style="font-weight:900;">Drawn cards (synced)</div>
+      <div class="tiny" id="drawnCount"></div>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.3.0/firebase-app.js";
+  import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.3.0/firebase-auth.js";
+  import { getDatabase, ref, onValue, runTransaction, set } from "https://www.gstatic.com/firebasejs/10.3.0/firebase-database.js";
+
+  // ✅ Your Firebase config
+  const firebaseConfig = {
+    apiKey: "AIzaSyCa-ZnoyhFa0d66nK2lnRDcehigNwJxJME",
+    authDomain: "weekly-cards.firebaseapp.com",
+    databaseURL: "https://weekly-cards-default-rtdb.firebaseio.com",
+    projectId: "weekly-cards",
+    storageBucket: "weekly-cards.firebasestorage.app",
+    messagingSenderId: "742665214304",
+    appId: "1:742665214304:web:c1f3b8531655fc00f0e605",
+    measurementId: "G-ERNVT97D4H"
+  };
+
+  // Palette 1 (print-tuned)
+  const COLORS = {
+    FOCUS:"#1E5BFF", OWN:"#0B0B0F", CONNECT:"#00A7B5",
+    IMPROVE:"#17C964", LEAD:"#6E2BFF", CARE:"#FF3D5A"
+  };
+
+  // 36 cards
+  const CARDS = [
+    ["FOCUS","Choose one main thing"],["FOCUS","Drop the extra"],["FOCUS","Keep it simple"],
+    ["FOCUS","Start with the goal"],["FOCUS","Name what “done” is"],["FOCUS","Protect your time"],
+
+    ["OWN","Do what you said"],["OWN","Finish the job"],["OWN","Speak early if stuck"],
+    ["OWN","Make progress visible"],["OWN","Fix it fast"],["OWN","Learn from misses"],
+
+    ["CONNECT","Ask a clear question"],["CONNECT","Say what you need"],["CONNECT","Listen fully"],
+    ["CONNECT","Help someone win"],["CONNECT","Share credit"],["CONNECT","Clean up tension"],
+
+    ["IMPROVE","Remove a tiny waste"],["IMPROVE","Make it easier next time"],["IMPROVE","Repeat less, template more"],
+    ["IMPROVE","Tighten the loop"],["IMPROVE","Spot the bottleneck"],["IMPROVE","Raise the quality bar"],
+
+    ["LEAD","Take initiative"],["LEAD","Bring options"],["LEAD","Decide and move"],
+    ["LEAD","Be a calm anchor"],["LEAD","Coach, don’t blame"],["LEAD","Model the standard"],
+
+    ["CARE","Set one boundary"],["CARE","Pace yourself"],["CARE","Take a real break"],
+    ["CARE","Say no when needed"],["CARE","Ask for support"],["CARE","Protect your energy"],
+  ].map((x,i)=>({ id:String(i), cat:x[0], prompt:x[1] }));
+
+  // --- UI
+  const stageCat = document.getElementById("stageCat");
+  const stagePrompt = document.getElementById("stagePrompt");
+  const roomLabel = document.getElementById("roomLabel");
+  const remainingEl = document.getElementById("remaining");
+  const drawnCountEl = document.getElementById("drawnCount");
+  const tilesEl = document.getElementById("tiles");
+  const statusEl = document.getElementById("status");
+
+  const nameEl = document.getElementById("name");
+  const drawBtn = document.getElementById("drawBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const shuffleBtn = document.getElementById("shuffleBtn");
+
+  function qs(name){ return new URLSearchParams(location.search).get(name); }
+  const ROOM = (qs("room") || "demo").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,40);
+  roomLabel.textContent = `Room: ${ROOM}`;
+
+  function setStage(cat, prompt){
+    const color = COLORS[cat] || "#111";
+    stageCat.textContent = cat;
+    stagePrompt.textContent = prompt;
+    stageCat.style.color = color;
+    stagePrompt.style.color = color;
+  }
+
+  function shuffleArray(arr){
+    const a = arr.slice();
+    for(let i=a.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [a[i],a[j]] = [a[j],a[i]];
+    }
+    return a;
+  }
+
+  // --- Firebase init
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getDatabase(app);
+
+  const roomRef = ref(db, `rooms/${ROOM}`);
+
+  // Create/Reset room state (host button)
+  async function resetDeck({reshuffle=false} = {}){
+    const bagArr = reshuffle ? shuffleArray(CARDS) : CARDS;
+    const bag = bagArr.reduce((acc,c)=>{ acc[c.id]=c; return acc; }, {});
+    const payload = {
+      bag,
+      drawn: {},
+      updatedAt: Date.now()
+    };
+    await set(roomRef, payload);
+  }
+
+  // Draw a card with NO REPEATS (transaction removes one from bag atomically)
+  async function drawCard(){
+    drawBtn.disabled = true;
+    statusEl.textContent = "Drawing…";
+
+    const who = (nameEl.value || "").trim();
+    const drawId = `${auth.currentUser.uid}_${Date.now()}`;
+
+    try{
+      const result = await runTransaction(roomRef, (room) => {
+        if (!room) return room; // room not created yet
+
+        const bag = room.bag || {};
+        const keys = Object.keys(bag);
+        if (keys.length === 0) return room; // no cards left
+
+        // pick a random remaining card
+        const k = keys[Math.floor(Math.random() * keys.length)];
+        const card = bag[k];
+
+        // remove from bag
+        delete bag[k];
+
+        // add to drawn
+        room.bag = bag;
+        room.drawn = room.drawn || {};
+        room.drawn[drawId] = {
+          ...card,
+          who: who || null,
+          at: Date.now()
+        };
+        room.updatedAt = Date.now();
+        return room;
+      });
+
+      if (!result.committed){
+        statusEl.textContent = "Couldn’t draw (try again).";
+      } else {
+        statusEl.textContent = "";
+        nameEl.value = "";
+      }
+    } catch(e){
+      console.error(e);
+      statusEl.textContent = "Error drawing card. Check Firebase rules/auth domains.";
+    } finally{
+      drawBtn.disabled = false;
+    }
+  }
+
+  // Listen & render
+  function render(room){
+    if (!room){
+      setStage("WEEKLY CARD", "Room not initialized yet. Click Reset deck.");
+      remainingEl.textContent = "";
+      drawnCountEl.textContent = "";
+      tilesEl.innerHTML = "";
+      return;
+    }
+
+    const bag = room.bag || {};
+    const drawn = room.drawn || {};
+    const remaining = Object.keys(bag).length;
+    const drawnList = Object.values(drawn).sort((a,b)=> (a.at||0) - (b.at||0));
+
+    remainingEl.textContent = `Remaining: ${remaining}`;
+    drawnCountEl.textContent = `Drawn: ${drawnList.length}`;
+
+    // latest card on stage
+    if (drawnList.length > 0){
+      const last = drawnList[drawnList.length - 1];
+      setStage(last.cat, last.prompt);
+    } else {
+      setStage("WEEKLY CARD", "Click Draw to begin");
+    }
+
+    // tiles (stay visible)
+    tilesEl.innerHTML = "";
+    for (const t of drawnList){
+      const tile = document.createElement("div");
+      tile.className = "tile";
+
+      const pill = document.createElement("div");
+      pill.className = "pill";
+      pill.textContent = t.cat;
+      pill.style.background = COLORS[t.cat] || "#111";
+
+      const p = document.createElement("p");
+      p.textContent = t.prompt;
+
+      const whoEl = document.createElement("div");
+      whoEl.className = "who";
+      whoEl.textContent = t.who ? `Drawn by: ${t.who}` : " ";
+
+      tile.appendChild(pill);
+      tile.appendChild(p);
+      tile.appendChild(whoEl);
+      tilesEl.appendChild(tile);
+    }
+  }
+
+  setStage("WEEKLY CARD","Signing in…");
+  await signInAnonymously(auth);
+
+  onAuthStateChanged(auth, (user)=>{
+    if (!user) return;
+    drawBtn.disabled = false;
+    resetBtn.disabled = false;
+    shuffleBtn.disabled = false;
+
+    onValue(roomRef, (snap)=> render(snap.val()));
+    statusEl.textContent = "Ready.";
+  });
+
+  drawBtn.addEventListener("click", drawCard);
+  resetBtn.addEventListener("click", async ()=>{
+    statusEl.textContent = "Resetting deck…";
+    await resetDeck({reshuffle:false});
+    statusEl.textContent = "Deck reset.";
+  });
+  shuffleBtn.addEventListener("click", async ()=>{
+    statusEl.textContent = "Reshuffling…";
+    await resetDeck({reshuffle:true});
+    statusEl.textContent = "Reshuffled.";
+  });
+</script>
+</body>
+</html>
